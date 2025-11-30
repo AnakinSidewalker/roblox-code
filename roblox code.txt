@@ -1,0 +1,1043 @@
+import os
+import sys
+import json
+import time
+import math
+import requests
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+from PIL import Image, ImageSequence
+import cv2
+import re
+import urllib3
+
+# Disabilita warning SSL
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# Configurazione
+OUTPUT_FOLDER = "spritesheets"
+
+
+class ForteV3Uploader:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("FORTE V3 UPLOADER - ONLY DEV DONT SHARE")
+        self.root.geometry("1000x650")
+        self.root.resizable(False, False)
+        self.root.configure(bg="#1a1a2e")
+
+        self.frames = []
+        self.input_file = None
+        self.spritesheet_metadata = {}
+        # Log degli upload in memoria
+        # struttura: { filename: { "asset_id": str, "image_id": str, "frames_per_row": int, "total_frames": int } }
+        self.upload_logs = {}
+
+        self.setup_ui()
+
+    def setup_ui(self):
+        # Header
+        header_frame = tk.Frame(self.root, bg="#0f3460", height=100)
+        header_frame.pack(fill="x")
+        header_frame.pack_propagate(False)
+
+        title_label = tk.Label(
+            header_frame,
+            text="⚡ FORTE V3 UPLOADER ⚡",
+            font=("Arial Black", 24, "bold"),
+            bg="#0f3460",
+            fg="#00ff87"
+        )
+        title_label.pack(pady=10)
+
+        subtitle_label = tk.Label(
+            header_frame,
+            text="🔒 ONLY DEV - DONT SHARE 🔒",
+            font=("Arial", 10, "bold"),
+            bg="#0f3460",
+            fg="#ff3366"
+        )
+        subtitle_label.pack()
+
+        # Main container
+        main_container = tk.Frame(self.root, bg="#1a1a2e")
+        main_container.pack(fill="both", expand=True, padx=20, pady=10)
+
+        # Left column
+        left_col = tk.Frame(main_container, bg="#1a1a2e")
+        left_col.pack(side="left", fill="both", expand=True)
+
+        # File Selection Section
+        file_section = tk.LabelFrame(
+            left_col,
+            text="📁 File Input",
+            font=("Arial", 11, "bold"),
+            bg="#16213e",
+            fg="#00ff87",
+            bd=2,
+            relief="groove"
+        )
+        file_section.pack(fill="x", pady=(0, 10))
+
+        file_inner = tk.Frame(file_section, bg="#16213e")
+        file_inner.pack(fill="x", padx=15, pady=15)
+
+        self.file_label = tk.Label(
+            file_inner,
+            text="No file selected",
+            font=("Arial", 10),
+            bg="#16213e",
+            fg="#a8a8a8",
+            anchor="w"
+        )
+        self.file_label.pack(side="left", fill="x", expand=True)
+
+        select_btn = tk.Button(
+            file_inner,
+            text="SELECT GIF/VIDEO",
+            command=self.select_file,
+            bg="#00ff87",
+            fg="#000000",
+            font=("Arial", 10, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=20,
+            pady=8
+        )
+        select_btn.pack(side="right")
+
+        self.info_label = tk.Label(
+            file_section,
+            text="",
+            font=("Arial", 9),
+            bg="#16213e",
+            fg="#00d4ff"
+        )
+        self.info_label.pack(pady=(0, 10))
+
+        # Spritesheet Settings
+        settings_section = tk.LabelFrame(
+            left_col,
+            text="⚙️ Spritesheet Settings",
+            font=("Arial", 11, "bold"),
+            bg="#16213e",
+            fg="#00ff87",
+            bd=2,
+            relief="groove"
+        )
+        settings_section.pack(fill="x", pady=(0, 10))
+
+        settings_inner = tk.Frame(settings_section, bg="#16213e")
+        settings_inner.pack(fill="x", padx=15, pady=15)
+
+        tk.Label(
+            settings_inner,
+            text="Number of Spritesheets:",
+            font=("Arial", 10, "bold"),
+            bg="#16213e",
+            fg="#ffffff"
+        ).pack(side="left")
+
+        self.spritesheet_count = tk.Entry(
+            settings_inner,
+            width=10,
+            font=("Arial", 11),
+            bg="#0f3460",
+            fg="#ffffff",
+            insertbackground="#00ff87",
+            relief="flat",
+            bd=2
+        )
+        self.spritesheet_count.insert(0, "1")
+        self.spritesheet_count.pack(side="left", padx=10)
+
+        self.generate_btn = tk.Button(
+            settings_section,
+            text="GENERATE SPRITESHEETS",
+            command=self.generate_spritesheets,
+            bg="#ff3366",
+            fg="#ffffff",
+            font=("Arial", 12, "bold"),
+            cursor="hand2",
+            state="disabled",
+            relief="flat",
+            padx=20,
+            pady=12
+        )
+        self.generate_btn.pack(pady=(0, 15), padx=15, fill="x")
+
+        # Roblox Upload Section
+        roblox_section = tk.LabelFrame(
+            left_col,
+            text="🚀 Roblox Upload",
+            font=("Arial", 11, "bold"),
+            bg="#16213e",
+            fg="#00ff87",
+            bd=2,
+            relief="groove"
+        )
+        roblox_section.pack(fill="x", pady=(0, 10))
+
+        roblox_inner = tk.Frame(roblox_section, bg="#16213e")
+        roblox_inner.pack(fill="x", padx=15, pady=15)
+
+        # API Key
+        api_frame = tk.Frame(roblox_inner, bg="#16213e")
+        api_frame.pack(fill="x", pady=(0, 10))
+
+        tk.Label(
+            api_frame,
+            text="API Key:",
+            font=("Arial", 10, "bold"),
+            bg="#16213e",
+            fg="#ffffff",
+            width=12,
+            anchor="w"
+        ).pack(side="left")
+
+        self.api_key_entry = tk.Entry(
+            api_frame,
+            font=("Arial", 10),
+            bg="#0f3460",
+            fg="#ffffff",
+            insertbackground="#00ff87",
+            show="●",
+            relief="flat",
+            bd=2
+        )
+        self.api_key_entry.pack(side="left", fill="x", expand=True, padx=5)
+
+        # Creator ID
+        id_frame = tk.Frame(roblox_inner, bg="#16213e")
+        id_frame.pack(fill="x")
+
+        tk.Label(
+            id_frame,
+            text="Creator ID:",
+            font=("Arial", 10, "bold"),
+            bg="#16213e",
+            fg="#ffffff",
+            width=12,
+            anchor="w"
+        ).pack(side="left")
+
+        self.creator_id_entry = tk.Entry(
+            id_frame,
+            font=("Arial", 10),
+            bg="#0f3460",
+            fg="#ffffff",
+            insertbackground="#00ff87",
+            relief="flat",
+            bd=2
+        )
+        self.creator_id_entry.pack(side="left", fill="x", expand=True, padx=5)
+
+        # Decal → Image Converter (INSIDE Roblox Upload)
+        converter_section = tk.LabelFrame(
+            roblox_inner,
+            text="🖼 Decal → Image Converter",
+            font=("Arial", 9, "bold"),
+            bg="#16213e",
+            fg="#00ff87",
+            bd=1,
+            relief="groove"
+        )
+        converter_section.pack(fill="x", pady=(10, 0))
+
+        conv_row = tk.Frame(converter_section, bg="#16213e")
+        conv_row.pack(fill="x", padx=5, pady=5)
+
+        tk.Label(
+            conv_row,
+            text="Decal ID:",
+            font=("Arial", 9, "bold"),
+            bg="#16213e",
+            fg="#ffffff",
+            width=10,
+            anchor="w"
+        ).pack(side="left")
+
+        self.decal_convert_entry = tk.Entry(
+            conv_row,
+            font=("Arial", 9),
+            bg="#0f3460",
+            fg="#ffffff",
+            insertbackground="#00ff87",
+            relief="flat",
+            bd=2
+        )
+        self.decal_convert_entry.pack(side="left", fill="x", expand=True, padx=5)
+
+        tk.Button(
+            conv_row,
+            text="CONVERT",
+            command=self.manual_convert_decal,
+            bg="#00d4ff",
+            fg="#000000",
+            font=("Arial", 9, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=10,
+            pady=4
+        ).pack(side="left")
+
+        self.decal_convert_output = tk.Label(
+            converter_section,
+            text="Image ID: -",
+            font=("Consolas", 8),
+            bg="#16213e",
+            fg="#00ff87",
+            anchor="w",
+            justify="left"
+        )
+        self.decal_convert_output.pack(fill="x", padx=5, pady=(0, 5))
+
+        # Upload Button
+        self.upload_btn = tk.Button(
+            roblox_section,
+            text="UPLOAD TO ROBLOX",
+            command=self.upload_to_roblox,
+            bg="#00ff87",
+            fg="#000000",
+            font=("Arial", 12, "bold"),
+            cursor="hand2",
+            state="disabled",
+            relief="flat",
+            padx=20,
+            pady=12
+        )
+        self.upload_btn.pack(pady=(0, 15), padx=15, fill="x")
+
+        # Status Bar
+        status_frame = tk.Frame(self.root, bg="#0f3460", height=40)
+        status_frame.pack(fill="x", side="bottom")
+        status_frame.pack_propagate(False)
+
+        self.status_label = tk.Label(
+            status_frame,
+            text="Ready",
+            font=("Arial", 9),
+            bg="#0f3460",
+            fg="#00d4ff",
+            anchor="w"
+        )
+        self.status_label.pack(side="left", padx=15, fill="x", expand=True)
+
+        # Right column: Log Panel
+        right_col = tk.Frame(main_container, bg="#1a1a2e", width=360)
+        right_col.pack(side="right", fill="y")
+
+        log_section = tk.LabelFrame(
+            right_col,
+            text="Log Panel - Latest Images",
+            font=("Arial", 11, "bold"),
+            bg="#16213e",
+            fg="#00ff87",
+            bd=2,
+            relief="groove",
+            width=340,
+            height=500
+        )
+        log_section.pack(fill="both", expand=True, padx=(10, 0))
+        log_section.pack_propagate(False)
+
+        # Listbox con i nomi dei file
+        self.log_listbox = tk.Listbox(
+            log_section,
+            font=("Consolas", 9),
+            bg="#0f3460",
+            fg="#ffffff",
+            selectbackground="#00ff87",
+            activestyle="none",
+            relief="flat"
+        )
+        self.log_listbox.pack(fill="both", expand=False, padx=10, pady=(10, 5), ipady=40)
+        self.log_listbox.bind("<<ListboxSelect>>", self.on_log_select)
+
+        # Text di dettaglio
+        self.log_detail = tk.Text(
+            log_section,
+            height=10,
+            font=("Consolas", 9),
+            bg="#0f3460",
+            fg="#00ff87",
+            relief="flat"
+        )
+        self.log_detail.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        self.log_detail.config(state="disabled")
+
+        # Pulsanti log
+        log_btn_frame = tk.Frame(log_section, bg="#16213e")
+        log_btn_frame.pack(pady=(0, 10))
+
+        tk.Button(
+            log_btn_frame,
+            text="Check Latest Published Images",
+            command=self.refresh_logs,
+            bg="#00d4ff",
+            fg="#000000",
+            font=("Arial", 9, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=10,
+            pady=6
+        ).pack(side="left", padx=5)
+
+        tk.Button(
+            log_btn_frame,
+            text="Clear Log",
+            command=self.clear_logs,
+            bg="#ff3366",
+            fg="#ffffff",
+            font=("Arial", 9, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=10,
+            pady=6
+        ).pack(side="left", padx=5)
+
+    # ---------------- CORE GIF/VIDEO → SPRITESHEET ----------------
+
+    def select_file(self):
+        file_path = filedialog.askopenfilename(
+            title="Select GIF or Video",
+            filetypes=[
+                ("Supported Files", "*.gif *.mp4 *.avi *.mov *.mkv"),
+                ("GIF", "*.gif"),
+                ("Video", "*.mp4 *.avi *.mov *.mkv"),
+                ("All files", "*.*")
+            ]
+        )
+
+        if file_path:
+            self.input_file = file_path
+            filename = os.path.basename(file_path)
+            self.file_label.config(text=filename, fg="#00ff87")
+            self.extract_frames(file_path)
+
+    def extract_frames(self, file_path):
+        self.frames = []
+
+        try:
+            if file_path.lower().endswith('.gif'):
+                img = Image.open(file_path)
+                for frame in ImageSequence.Iterator(img):
+                    self.frames.append(frame.convert('RGBA'))
+            else:
+                cap = cv2.VideoCapture(file_path)
+                while True:
+                    ret, frame = cap.read()
+                    if not ret:
+                        break
+                    frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    pil_img = Image.fromarray(frame_rgb)
+                    self.frames.append(pil_img)
+                cap.release()
+
+            if self.frames:
+                self.info_label.config(
+                    text=f"✅ {len(self.frames)} frames | {self.frames[0].size[0]}x{self.frames[0].size[1]}",
+                    fg="#00ff87"
+                )
+                self.generate_btn.config(state="normal", bg="#00ff87", fg="#000000")
+            else:
+                messagebox.showerror("Error", "No frames found!")
+
+        except Exception as e:
+            messagebox.showerror("Error", f"Cannot read file:\n{e}")
+
+    def generate_spritesheets(self):
+        if not self.frames:
+            messagebox.showwarning("Warning", "No frames to process!")
+            return
+
+        try:
+            num_spritesheets = int(self.spritesheet_count.get())
+            if num_spritesheets <= 0:
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Error", "Enter a valid number!")
+            return
+
+        if not os.path.exists(OUTPUT_FOLDER):
+            os.makedirs(OUTPUT_FOLDER)
+
+        total_frames = len(self.frames)
+        frames_per_sheet = math.ceil(total_frames / num_spritesheets)
+
+        cols = math.ceil(math.sqrt(frames_per_sheet))
+        rows = math.ceil(frames_per_sheet / cols)
+
+        frame_width, frame_height = self.frames[0].size
+
+        self.spritesheet_metadata = {
+            'total_frames': total_frames,
+            'frames_per_sheet': frames_per_sheet,
+            'frames_per_row': cols,
+            'rows': rows
+        }
+
+        self.status_label.config(text="⏳ Generating spritesheets...", fg="#ff3366")
+        self.root.update()
+
+        for sheet_idx in range(num_spritesheets):
+            start_idx = sheet_idx * frames_per_sheet
+            end_idx = min(start_idx + frames_per_sheet, total_frames)
+            sheet_frames = self.frames[start_idx:end_idx]
+
+            spritesheet = Image.new('RGBA', (cols * frame_width, rows * frame_height), (0, 0, 0, 0))
+
+            for i, frame in enumerate(sheet_frames):
+                row = i // cols
+                col = i % cols
+                x = col * frame_width
+                y = row * frame_height
+                spritesheet.paste(frame, (x, y))
+
+            output_path = os.path.join(OUTPUT_FOLDER, f"spritesheet_{sheet_idx + 1}.png")
+            spritesheet.save(output_path, "PNG")
+
+        self.status_label.config(text=f"✅ {num_spritesheets} spritesheets generated!", fg="#00ff87")
+        self.upload_btn.config(state="normal", bg="#00ff87", fg="#000000")
+
+        messagebox.showinfo(
+            "Success",
+            f"✅ Spritesheets generated!\n\n"
+            f"Total frames: {total_frames}\n"
+            f"Frames per sheet: {frames_per_sheet}\n"
+            f"Grid: {cols}x{rows}\n"
+            f"Folder: {OUTPUT_FOLDER}/"
+        )
+
+    # ---------------- DECAL → IMAGE CONVERSION ----------------
+
+ def get_image_id_from_decal(self, decal_id):
+    """
+    Converte un Decal ID nel vero Image ID usando assetdelivery.roblox.com.
+
+    - Se l'asset è già un'immagine, ritorna lo stesso ID.
+    - Se è un decal, legge l'XML e prende l'ID dentro la Texture.
+    """
+    decal_id = str(decal_id)
+    print(f"\n{'=' * 60}")
+    print(f"🔍 CONVERTING DECAL TO IMAGE: {decal_id}")
+    print(f"{'=' * 60}")
+
+    try:
+        url = f"https://assetdelivery.roblox.com/v1/asset/?id={decal_id}"
+        print(f"📡 GET {url}")
+        resp = requests.get(url, timeout=15, verify=False)
+
+        # 1) Se è direttamente un PNG/JPEG, l'ID è già di tipo Image
+        content_type = resp.headers.get("Content-Type", "").lower()
+        if "image" in content_type:
+            print("🖼 Content-Type è immagine -> è già un Image ID")
+            print(f"✅ Image ID: {decal_id}")
+            print(f"{'=' * 60}\n")
+            return decal_id
+
+        # 2) Altrimenti dovrebbe essere XML (RBXMX) con dentro la Texture
+        xml = resp.text
+
+        # Prende TUTTI i tag <url>...</url> e cerca il primo con ?id=NUMERO
+        urls = re.findall(r"<url>(.*?)</url>", xml)
+        for u in urls:
+            m = re.search(r"id=(\d+)", u)
+            if m:
+                image_id = m.group(1)
+                if image_id != decal_id:
+                    print(f"✅ Found Texture URL: {u}")
+                    print(f"✅ Image ID: {image_id}")
+                    print(f"{'=' * 60}\n")
+                    return image_id
+
+        # 3) Se non trova niente, come ultima spiaggia torna l'ID originale
+        print("⚠️ Nessun id= trovato nell'XML, ritorno il Decal ID così com'è.")
+        print(f"{'=' * 60}\n")
+        return decal_id
+
+    except Exception as e:
+        print(f"⚠️ Errore durante la conversione: {e}")
+        print(f"{'=' * 60}\n")
+        return decal_id
+
+
+    def manual_convert_decal(self):
+        """Converte manualmente un Decal ID inserito dall'utente e mostra/copia l'Image ID."""
+        decal_id = self.decal_convert_entry.get().strip()
+        if not decal_id:
+            messagebox.showwarning("Error", "Enter a Decal ID!")
+            return
+
+        image_id = self.get_image_id_from_decal(decal_id)
+        text = f"Image ID: {image_id}  |  rbxassetid://{image_id}"
+        self.decal_convert_output.config(text=text)
+
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(image_id)
+            self.status_label.config(text="✅ Image ID copied to clipboard", fg="#00ff87")
+        except Exception as e:
+            print(f"Clipboard error: {e}")
+
+    # ---------------- UPLOAD A ROBLOX ----------------
+
+    def upload_single_file(self, filename, api_key, creator_id):
+        filepath = os.path.join(OUTPUT_FOLDER, filename)
+        print(f"\n📤 UPLOADING: {filename}")
+
+        with open(filepath, 'rb') as f:
+            file_content = f.read()
+
+        metadata = {
+            "assetType": "Decal",
+            "displayName": filename,
+            "description": "Generated by FORTE V3",
+            "creationContext": {
+                "creator": {
+                    "userId": creator_id
+                }
+            }
+        }
+
+        headers = {
+            "x-api-key": api_key,
+            "User-Agent": "Mozilla/5.0"
+        }
+
+        url = "https://apis.roblox.com/assets/v1/assets"
+
+        try:
+            files = {
+                "request": (None, json.dumps(metadata), 'application/json'),
+                "fileContent": (filename, file_content, 'image/png')
+            }
+
+            r = requests.post(url, headers=headers, files=files, timeout=90, verify=False)
+
+            if r.status_code == 200:
+                operation_id = r.json().get('operationId')
+                print(f"✅ Upload OK! Operation: {operation_id}")
+
+                asset_id = self.poll_operation(operation_id, api_key)
+
+                if asset_id:
+                    print(f"✅ Asset created: {asset_id}")
+                    # aspetta un attimo che Roblox generi l'immagine
+                    time.sleep(5)
+
+                    image_id = self.get_image_id_from_decal(asset_id)
+
+                    return {
+                        "success": True,
+                        "asset_id": str(asset_id),
+                        "image_id": str(image_id),
+                        "frames_per_row": self.spritesheet_metadata.get('frames_per_row', 1),
+                        "total_frames": self.spritesheet_metadata.get('frames_per_sheet', 1)
+                    }
+                else:
+                    return {"success": False, "error": "Operation timeout"}
+            else:
+                error = f"HTTP {r.status_code}"
+                try:
+                    error = r.json().get('message', error)
+                except Exception:
+                    pass
+                return {"success": False, "error": error}
+
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
+    def poll_operation(self, operation_id, api_key, max_attempts=40):
+        url = f"https://apis.roblox.com/assets/v1/operations/{operation_id}"
+        headers = {"x-api-key": api_key}
+
+        print("⏳ Polling operation...")
+
+        for attempt in range(max_attempts):
+            try:
+                r = requests.get(url, headers=headers, timeout=15, verify=False)
+
+                if r.status_code == 200:
+                    data = r.json()
+                    if data.get('done'):
+                        return data.get('response', {}).get('assetId')
+
+                time.sleep(2)
+            except Exception:
+                time.sleep(3)
+
+        return None
+
+    def upload_to_roblox(self):
+        api_key = self.api_key_entry.get().strip()
+        creator_id = self.creator_id_entry.get().strip()
+
+        if not api_key or not creator_id:
+            messagebox.showerror("Error", "Enter API Key and Creator ID!")
+            return
+
+        if not os.path.exists(OUTPUT_FOLDER):
+            messagebox.showerror("Error", "No spritesheets to upload!")
+            return
+
+        files_to_upload = [f for f in os.listdir(OUTPUT_FOLDER) if f.endswith('.png')]
+
+        if not files_to_upload:
+            messagebox.showerror("Error", "No PNG files found!")
+            return
+
+        confirm = messagebox.askyesno(
+            "Confirm Upload",
+            f"Upload {len(files_to_upload)} spritesheets to Roblox?\n\n"
+            f"This may take a few minutes."
+        )
+
+        if not confirm:
+            return
+
+        self.upload_btn.config(state="disabled")
+        self.status_label.config(text="🚀 Uploading...", fg="#ff3366")
+        self.root.update()
+
+        results = []
+        for filename in files_to_upload:
+            result = self.upload_single_file(filename, api_key, creator_id)
+            results.append((filename, result))
+            # aggiorno i log in tempo reale
+            if result.get('success'):
+                self.upload_logs[filename] = {
+                    "asset_id": result.get('asset_id'),
+                    "image_id": result.get('image_id'),
+                    "frames_per_row": result.get('frames_per_row', 1),
+                    "total_frames": result.get('total_frames', 1)
+                }
+                self.update_log_listbox()
+            self.root.update()
+
+        self.show_results(results)
+        self.upload_btn.config(state="normal", bg="#00ff87")
+
+    # ---------------- RISULTATI & LOG ----------------
+
+    def show_results(self, results):
+        result_win = tk.Toplevel(self.root)
+        result_win.title("Upload Results")
+        result_win.geometry("700x500")
+        result_win.configure(bg="#1a1a2e")
+
+        header = tk.Label(
+            result_win,
+            text="📊 UPLOAD RESULTS",
+            font=("Arial Black", 16, "bold"),
+            bg="#1a1a2e",
+            fg="#00ff87"
+        )
+        header.pack(pady=15)
+
+        frame = tk.Frame(result_win, bg="#16213e")
+        frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+
+        scrollbar = tk.Scrollbar(frame)
+        scrollbar.pack(side="right", fill="y")
+
+        text = tk.Text(
+            frame,
+            wrap="word",
+            yscrollcommand=scrollbar.set,
+            font=("Consolas", 9),
+            bg="#0f3460",
+            fg="#ffffff",
+            insertbackground="#00ff87",
+            relief="flat"
+        )
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.config(command=text.yview)
+
+        success_count = 0
+        successful_results = []
+
+        for filename, result in results:
+            if result['success']:
+                success_count += 1
+                asset_id = result['asset_id']
+                image_id = result['image_id']
+                successful_results.append((
+                    filename, asset_id, image_id,
+                    result.get('frames_per_row', 1),
+                    result.get('total_frames', 1)
+                ))
+
+                text.insert("end", f"✅ {filename}\n", "success")
+                text.insert("end", f"   Decal ID:  {asset_id}\n")
+                text.insert("end", f"   Image ID:  {image_id}\n")
+                text.insert("end", f"   Use: rbxassetid://{image_id}\n\n")
+            else:
+                text.insert("end", f"❌ {filename}\n", "error")
+                text.insert("end", f"   Error: {result['error']}\n\n")
+
+        text.insert("end", f"\n{'=' * 50}\n")
+        text.insert("end", f"✅ Success: {success_count}/{len(results)}\n")
+
+        text.tag_config("success", foreground="#00ff87")
+        text.tag_config("error", foreground="#ff3366")
+        text.config(state="disabled")
+
+        btn_frame = tk.Frame(result_win, bg="#1a1a2e")
+        btn_frame.pack(pady=(0, 20))
+
+        if successful_results:
+            tk.Button(
+                btn_frame,
+                text="GENERATE LUA CODE",
+                command=lambda: self.generate_lua(successful_results),
+                bg="#00ff87",
+                fg="#000000",
+                font=("Arial", 10, "bold"),
+                cursor="hand2",
+                relief="flat",
+                padx=15,
+                pady=8
+            ).pack(side="left", padx=5)
+
+        tk.Button(
+            btn_frame,
+            text="CLOSE",
+            command=result_win.destroy,
+            bg="#ff3366",
+            fg="#ffffff",
+            font=("Arial", 10, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=15,
+            pady=8
+        ).pack(side="left", padx=5)
+
+    # --- Funzioni per il Log Panel ---
+
+    def update_log_listbox(self):
+        """Aggiorna la listbox con i filename presenti in self.upload_logs"""
+        self.log_listbox.delete(0, tk.END)
+        for fname, info in self.upload_logs.items():
+            asset = info.get("asset_id", "N/A")
+            image = info.get("image_id", "N/A")
+            display = f"{fname}  | Decal:{asset}  | Image:{image}"
+            self.log_listbox.insert(tk.END, display)
+
+    def on_log_select(self, event):
+        sel = self.log_listbox.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        key = list(self.upload_logs.keys())[idx]
+        info = self.upload_logs.get(key, {})
+        self.log_detail.config(state="normal")
+        self.log_detail.delete("1.0", "end")
+        lines = [
+            f"Filename: {key}",
+            f"Decal ID: {info.get('asset_id', 'N/A')}",
+            f"Image ID: {info.get('image_id', 'N/A')}",
+            f"Frames per row: {info.get('frames_per_row', 'N/A')}",
+            f"Total frames: {info.get('total_frames', 'N/A')}",
+        ]
+        self.log_detail.insert("1.0", "\n".join(lines))
+        self.log_detail.config(state="disabled")
+
+    def refresh_logs(self):
+        """Per ogni asset nel log, prova a ottenere/aggiornare l'image_id"""
+        if not self.upload_logs:
+            messagebox.showinfo("Info", "Nessun log presente.")
+            return
+
+        self.status_label.config(text="⏳ Checking published images...", fg="#ff3366")
+        self.root.update()
+
+        updated = 0
+        for fname, info in list(self.upload_logs.items()):
+            asset_id = info.get("asset_id")
+            if not asset_id:
+                continue
+            try:
+                image_id = self.get_image_id_from_decal(asset_id)
+                if image_id and image_id != info.get("image_id"):
+                    self.upload_logs[fname]["image_id"] = image_id
+                    updated += 1
+            except Exception as e:
+                print(f"Errore refresh {fname}: {e}")
+
+        self.update_log_listbox()
+        self.status_label.config(text=f"✅ Checked logs, updated: {updated}", fg="#00ff87")
+        messagebox.showinfo("Done", f"Checked logs, updated: {updated}")
+
+    def clear_logs(self):
+        if messagebox.askyesno("Confirm", "Clear upload log?"):
+            self.upload_logs = {}
+            self.update_log_listbox()
+            self.log_detail.config(state="normal")
+            self.log_detail.delete("1.0", "end")
+            self.log_detail.config(state="disabled")
+
+    # --- LUA GENERATOR ---
+
+    def generate_lua(self, results):
+        lua_win = tk.Toplevel(self.root)
+        lua_win.title("Lua Code Generator")
+        lua_win.geometry("750x550")
+        lua_win.configure(bg="#1a1a2e")
+
+        header = tk.Label(
+            lua_win,
+            text="📝 LUA CODE",
+            font=("Arial Black", 16, "bold"),
+            bg="#1a1a2e",
+            fg="#00ff87"
+        )
+        header.pack(pady=15)
+
+        # Settings
+        settings_frame = tk.Frame(lua_win, bg="#16213e")
+        settings_frame.pack(fill="x", padx=20, pady=(0, 15))
+
+        left_frame = tk.Frame(settings_frame, bg="#16213e")
+        left_frame.pack(side="left", padx=10, pady=10)
+
+        tk.Label(
+            left_frame,
+            text="Name:",
+            bg="#16213e",
+            fg="#ffffff",
+            font=("Arial", 10, "bold")
+        ).pack(side="left", padx=5)
+        name_entry = tk.Entry(
+            left_frame,
+            width=20,
+            font=("Arial", 10),
+            bg="#0f3460",
+            fg="#ffffff",
+            insertbackground="#00ff87",
+            relief="flat"
+        )
+        name_entry.insert(0, "MyAnimation")
+        name_entry.pack(side="left", padx=5)
+
+        right_frame = tk.Frame(settings_frame, bg="#16213e")
+        right_frame.pack(side="left", padx=10, pady=10)
+
+        tk.Label(
+            right_frame,
+            text="FPS:",
+            bg="#16213e",
+            fg="#ffffff",
+            font=("Arial", 10, "bold")
+        ).pack(side="left", padx=5)
+        fps_entry = tk.Entry(
+            right_frame,
+            width=8,
+            font=("Arial", 10),
+            bg="#0f3460",
+            fg="#ffffff",
+            insertbackground="#00ff87",
+            relief="flat"
+        )
+        fps_entry.insert(0, "10")
+        fps_entry.pack(side="left", padx=5)
+
+        # Code display
+        frame = tk.Frame(lua_win, bg="#16213e")
+        frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+
+        scrollbar = tk.Scrollbar(frame)
+        scrollbar.pack(side="right", fill="y")
+
+        text = tk.Text(
+            frame,
+            wrap="none",
+            yscrollcommand=scrollbar.set,
+            font=("Consolas", 9),
+            bg="#0f3460",
+            fg="#00ff87",
+            insertbackground="#00ff87",
+            relief="flat"
+        )
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.config(command=text.yview)
+
+        def update_code():
+            text.delete("1.0", "end")
+            name = name_entry.get() or "MyAnimation"
+            fps = fps_entry.get() or "10"
+
+            code = "{\n"
+            code += "    --// Panel Settings\n"
+            code += f'    Name = "{name}",\n'
+            code += "    ButtonColor = DefaultButtonColor,\n\n"
+            code += "    --// Animation Data\n"
+            code += "    SpriteSheets = {\n"
+
+            for filename, asset_id, image_id, frames_per_row, total_frames in results:
+                code += "        {\n"
+                code += f'            Image = "rbxassetid://{image_id}",\n'
+                code += f"            FPS = {fps},\n"
+                code += f"            FramesPerRow = {frames_per_row},\n"
+                code += f"            Frames = {total_frames}\n"
+                code += "        },\n"
+
+            code += "    }\n"
+            code += "};"
+
+            text.insert("1.0", code)
+
+        update_code()
+
+        btn_frame = tk.Frame(lua_win, bg="#1a1a2e")
+        btn_frame.pack(pady=(0, 20))
+
+        tk.Button(
+            btn_frame,
+            text="🔄 UPDATE",
+            command=update_code,
+            bg="#00d4ff",
+            fg="#000000",
+            font=("Arial", 10, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=15,
+            pady=8
+        ).pack(side="left", padx=5)
+
+        def copy_code():
+            lua_win.clipboard_clear()
+            lua_win.clipboard_append(text.get("1.0", "end-1c"))
+            messagebox.showinfo("Copied", "Code copied to clipboard!")
+
+        tk.Button(
+            btn_frame,
+            text="📋 COPY",
+            command=copy_code,
+            bg="#00ff87",
+            fg="#000000",
+            font=("Arial", 10, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=15,
+            pady=8
+        ).pack(side="left", padx=5)
+
+        tk.Button(
+            btn_frame,
+            text="CLOSE",
+            command=lua_win.destroy,
+            bg="#ff3366",
+            fg="#ffffff",
+            font=("Arial", 10, "bold"),
+            cursor="hand2",
+            relief="flat",
+            padx=15,
+            pady=8
+        ).pack(side="left", padx=5)
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = ForteV3Uploader(root)
+    root.mainloop()
